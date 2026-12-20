@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #f6f7f8;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  /* Subtle focus rings for keyboard navigation */
+  *:focus-visible {
+    outline: 2px solid #c2410c;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Custom hairline scrollbars for report feeds & code panes */
+.scroll-clean::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scroll-clean::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-clean::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+.scroll-clean::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Exact 16:9 widescreen PDF export for the 6-slide VIBE-A-THON deck */
+@page {
+  size: 13.333in 7.5in;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-deck {
+    display: block !important;
+  }
+
+  .print-slide {
+    width: 13.333in !important;
+    height: 7.5in !important;
+    page-break-after: always;
+    break-after: page;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .print-slide:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}

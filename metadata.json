@@ -1,0 +1,10 @@
+{
+  "name": "Remix RoadWatch",
+  "description": "Road surface damage and hazard reporting app with live Google Maps pins, cloud-synced reports, and exportable Android Studio Kotlin/Compose starter files.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

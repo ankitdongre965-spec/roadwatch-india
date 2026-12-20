@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account profile containing PII isolated to the authenticated owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user ID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name shown on submitted reports."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Private user email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["reporter"],
+          "description": "Account role; self-assignment is restricted to reporter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "HazardReport": {
+      "title": "Road Hazard Report",
+      "description": "Publicly viewable road surface damage or hazard report without reporter PII.",
+      "type": "object",
+      "properties": {
+        "reporterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who submitted this report."
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name of the reporter."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "description": "Short summary title describing the road hazard."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 800,
+          "description": "Detailed inspection notes describing surface damage and lane impact."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["pothole", "cracking", "flooding", "debris", "manhole", "other"],
+          "description": "Road hazard classification."
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["low", "moderate", "high", "critical"],
+          "description": "Severity level of the surface hazard."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["reported", "verified", "in_progress", "resolved"],
+          "description": "Current remediation workflow state."
+        },
+        "lat": {
+          "type": "number",
+          "description": "Latitude coordinate within India (6.5 to 37.5)."
+        },
+        "lng": {
+          "type": "number",
+          "description": "Longitude coordinate within India (68.0 to 97.5)."
+        },
+        "locationNote": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Corridor, lane, or intersection description."
+        },
+        "photoKey": {
+          "type": "string",
+          "enum": ["pothole", "cracking", "flooding", "debris", "manhole", "none"],
+          "description": "Visual inspection thumbnail reference key."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["user_report", "satellite_scan"],
+          "description": "Optional origin marker distinguishing manual reports from satellite-assisted detections."
+        },
+        "roadPath": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 20,
+          "description": "Optional polyline points within India tracing the damaged road stretch.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lat": { "type": "number" },
+              "lng": { "type": "number" }
+            },
+            "required": ["lat", "lng"]
+          }
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility flag enforced by list queries."
+        },
+        "confirmationCount": {
+          "type": "number",
+          "description": "Atomic count of community hazard confirmations."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "reporterId",
+        "reporterName",
+        "title",
+        "description",
+        "category",
+        "severity",
+        "status",
+        "lat",
+        "lng",
+        "locationNote",
+        "photoKey",
+        "isPublic",
+        "confirmationCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HazardConfirmation": {
+      "title": "Hazard Confirmation",
+      "description": "Per-user confirmation record enforcing one confirmation per report atomically.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the confirming user matching the document ID."
+        },
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the parent road hazard report."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server confirmation timestamp."
+        }
+      },
+      "required": ["userId", "reportId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles storing email PII strictly accessible only to the owning user."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/HazardReport" },
+      "description": "Community road surface damage and hazard reports."
+    },
+    "/reports/{reportId}/confirmations/{userId}": {
+      "schema": { "$ref": "#/entities/HazardConfirmation" },
+      "description": "Atomic per-user confirmations synced with parent confirmationCount."
+    }
+  }
+}

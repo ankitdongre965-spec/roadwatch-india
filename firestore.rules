@@ -1,0 +1,248 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isStringInRange(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isStringInRange(data.displayName, 1, 80)
+        && isStringInRange(data.email, 3, 160)
+        && data.role == 'reporter'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHazardCategory(cat) {
+      return cat in ['pothole', 'cracking', 'flooding', 'debris', 'manhole', 'other'];
+    }
+
+    function isValidHazardSeverity(sev) {
+      return sev in ['low', 'moderate', 'high', 'critical'];
+    }
+
+    function isValidHazardStatus(st) {
+      return st in ['reported', 'verified', 'in_progress', 'resolved'];
+    }
+
+    function isValidPhotoKey(key) {
+      return key in ['pothole', 'cracking', 'flooding', 'debris', 'manhole', 'none'];
+    }
+
+    function isValidRoadPoint(pt) {
+      return pt is map
+        && pt.keys().hasAll(['lat', 'lng'])
+        && pt.keys().hasOnly(['lat', 'lng'])
+        && pt.lat is number && pt.lat >= 6.5 && pt.lat <= 37.5
+        && pt.lng is number && pt.lng >= 68.0 && pt.lng <= 97.5;
+    }
+
+    function isValidRoadPath(path) {
+      return path is list
+        && path.size() >= 2
+        && path.size() <= 20
+        && isValidRoadPoint(path[0])
+        && isValidRoadPoint(path[path.size() - 1]);
+    }
+
+    function isValidHazardReport(data) {
+      return data.keys().hasAll([
+          'reporterId', 'reporterName', 'title', 'description',
+          'category', 'severity', 'status', 'lat', 'lng',
+          'locationNote', 'photoKey', 'isPublic', 'confirmationCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterId', 'reporterName', 'title', 'description',
+          'category', 'severity', 'status', 'lat', 'lng',
+          'locationNote', 'photoKey', 'source', 'roadPath', 'isPublic', 'confirmationCount',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.reporterId)
+        && isStringInRange(data.reporterName, 1, 80)
+        && isStringInRange(data.title, 3, 100)
+        && isStringInRange(data.description, 5, 800)
+        && isValidHazardCategory(data.category)
+        && isValidHazardSeverity(data.severity)
+        && isValidHazardStatus(data.status)
+        && data.lat is number && data.lat >= 6.5 && data.lat <= 37.5
+        && data.lng is number && data.lng >= 68.0 && data.lng <= 97.5
+        && isStringInRange(data.locationNote, 2, 140)
+        && isValidPhotoKey(data.photoKey)
+        && (!('source' in data) || data.source in ['user_report', 'satellite_scan'])
+        && (!('roadPath' in data) || isValidRoadPath(data.roadPath))
+        && data.isPublic is bool
+        && data.confirmationCount is int && data.confirmationCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConfirmation(data, reportId, userId) {
+      return data.keys().hasAll(['userId', 'reportId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'reportId', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.reportId)
+        && data.reportId == reportId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStatusTransition(prev, next) {
+      return (prev == 'reported' && next in ['verified', 'in_progress', 'resolved'])
+        || (prev == 'verified' && next in ['in_progress', 'resolved'])
+        || (prev == 'in_progress' && next in ['resolved']);
+    }
+
+    // ---- /users/{userId} (Strict PII Isolation) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+        && incoming().createdAt == existing().createdAt
+        && incoming().role == existing().role
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---- /reports/{reportId} ----
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && existing().isPublic == true;
+      allow list: if resource.data.isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidHazardReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'reported'
+        && incoming().isPublic == true
+        && incoming().confirmationCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidHazardReport(incoming())
+        && existing().status != 'resolved'
+        && incoming().reporterId == existing().reporterId
+        && incoming().isPublic == existing().isPublic
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Reporter edits report details
+          (
+            existing().reporterId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'category', 'severity', 'locationNote', 'photoKey', 'roadPath', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Reporter advances workflow status
+          (
+            existing().reporterId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && isValidStatusTransition(existing().status, incoming().status)
+          )
+          ||
+          // Action 3: Community member toggles confirmation atomically with subcollection doc
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['confirmationCount', 'updatedAt'])
+            && (
+              (
+                incoming().confirmationCount == existing().confirmationCount + 1
+                && !exists(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+              )
+              ||
+              (
+                incoming().confirmationCount == existing().confirmationCount - 1
+                && existing().confirmationCount > 0
+                && exists(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reportId)
+        && existing().reporterId == request.auth.uid;
+
+      // ---- /reports/{reportId}/confirmations/{userId} (Master Gate + Atomicity) ----
+      match /confirmations/{userId} {
+        allow get: if isValidId(reportId) && isValidId(userId) && isOwner(userId);
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(reportId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && get(/databases/$(database)/documents/reports/$(reportId)).data.isPublic == true
+          && get(/databases/$(database)/documents/reports/$(reportId)).data.status != 'resolved'
+          && isValidConfirmation(incoming(), reportId, userId)
+          && incoming().createdAt == request.time
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.confirmationCount
+            == get(/databases/$(database)/documents/reports/$(reportId)).data.confirmationCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(reportId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && get(/databases/$(database)/documents/reports/$(reportId)).data.status != 'resolved'
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.confirmationCount
+            == get(/databases/$(database)/documents/reports/$(reportId)).data.confirmationCount - 1;
+      }
+    }
+  }
+}
